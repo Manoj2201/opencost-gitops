@@ -1,0 +1,20 @@
+﻿opencost:
+  exporter:
+    defaultClusterId: "prod-cluster-01"
+    image:
+      tag: "1.121.5"
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "256Mi"
+      limits:
+        cpu: "500m"
+        memory: "512Mi"
+  prometheus:
+    internal:
+      enabled: true
+      serviceName: prometheus-server
+      namespaceName: monitoring
+      port: 80
+  ui:
+    enabled: true

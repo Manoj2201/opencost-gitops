@@ -1,0 +1,54 @@
+﻿apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: opencost-environments
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          - env: dev
+            chartVersion: "2.5.35"
+            autoSync: "true"
+          - env: sit
+            chartVersion: "2.5.35"
+            autoSync: "true"
+          - env: e2e
+            chartVersion: "2.5.34"
+            autoSync: "false"
+          - env: prod
+            chartVersion: "2.5.34"
+            autoSync: "false"
+  template:
+    metadata:
+      name: 'opencost-{{.env}}'
+      namespace: argocd
+    spec:
+      project: finops-project
+      revisionHistoryLimit: 10
+      sources:
+        - repoURL: 'https://opencost.github.io/opencost-helm-chart'
+          chart: opencost
+          targetRevision: '{{.chartVersion}}'
+          helm:
+            valueFiles:
+              - '$values/environments/{{.env}}/values.yaml'
+        - repoURL: 'https://github.com/Manoj2201/opencost-gitops.git'
+          targetRevision: main
+          ref: values
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'opencost-{{.env}}'
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+  templatePatch: |
+    {{- if eq .autoSync "true" }}
+    spec:
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+    {{- end }}

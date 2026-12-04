@@ -1,0 +1,20 @@
+﻿apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: finops-project
+  namespace: argocd
+spec:
+  description: Multi-environment FinOps project for OpenCost
+  sourceRepos:
+    - 'https://opencost.github.io/opencost-helm-chart'
+    - 'https://github.com/Manoj2201/opencost-gitops.git'
+  destinations:
+    - namespace: 'opencost-*'
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+    - group: 'rbac.authorization.k8s.io'
+      kind: ClusterRole
+    - group: 'rbac.authorization.k8s.io'
+      kind: ClusterRoleBinding
