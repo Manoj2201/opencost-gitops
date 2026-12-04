@@ -1,0 +1,137 @@
+name: Promote OpenCost environment
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_env:
+        description: Environment to promote from
+        required: true
+        type: choice
+        options:
+          - dev
+          - sit
+          - e2e
+      target_env:
+        description: Next environment to promote to
+        required: true
+        type: choice
+        options:
+          - sit
+          - e2e
+          - prod
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Validate promotion and update configuration
+        env:
+          SOURCE_ENV: ${{ inputs.source_env }}
+          TARGET_ENV: ${{ inputs.target_env }}
+        run: |
+          set -euo pipefail
+          case "${SOURCE_ENV}:${TARGET_ENV}" in
+            dev:sit|sit:e2e|e2e:prod) ;;
+            *)
+              echo "Only DEV -> SIT -> E2E -> PROD promotions are allowed." >&2
+              exit 1
+              ;;
+          esac
+
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          source_env = os.environ["SOURCE_ENV"]
+          target_env = os.environ["TARGET_ENV"]
+          path = Path("argocd/applicationset.yaml")
+          text = path.read_text(encoding="utf-8")
+
+          source_values = Path(f"environments/{source_env}/values.yaml")
+          target_values = Path(f"environments/{target_env}/values.yaml")
+          target_cluster_ids = re.findall(
+              r'(?m)^[ \t]*defaultClusterId:[ \t]*"([^"]+)"\r?$',
+              target_values.read_text(encoding="utf-8"),
+          )
+          if len(target_cluster_ids) != 1:
+              raise SystemExit(
+                  f"Expected exactly one defaultClusterId for {target_env}"
+              )
+          cluster_pattern = re.compile(
+              r'(?m)^([ \t]*defaultClusterId:[ \t]*")[^"]+("\r?$)'
+          )
+          promoted_values, cluster_count = cluster_pattern.subn(
+              lambda match: (
+                  match.group(1) + target_cluster_ids[0] + match.group(2)
+              ),
+              source_values.read_text(encoding="utf-8"),
+          )
+          if cluster_count != 1:
+              raise SystemExit(
+                  f"Expected exactly one defaultClusterId for {source_env}"
+              )
+          target_values.write_text(
+              promoted_values, encoding="utf-8", newline="\n"
+          )
+
+          def environment_block(env):
+              pattern = re.compile(
+                  rf"(?ms)^          - env: {re.escape(env)}\r?\n"
+                  rf"(?P<body>.*?)(?=^          - env: |\Z)"
+              )
+              matches = list(pattern.finditer(text))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one {env} entry in {path}")
+              return matches[0]
+
+          source = environment_block(source_env)
+          source_version = re.search(
+              r'(?m)^            chartVersion: "([^"]+)"\r?$',
+              source.group("body"),
+          )
+          if source_version is None:
+              raise SystemExit(f"Missing chartVersion for {source_env}")
+
+          target = environment_block(target_env)
+          version_pattern = re.compile(
+              r'(?m)(^            chartVersion: ")[^"]+("\r?$)'
+          )
+          updated_body, count = version_pattern.subn(
+              rf"\g<1>{source_version.group(1)}\g<2>",
+              target.group("body"),
+          )
+          if count != 1:
+              raise SystemExit(f"Expected exactly one chartVersion for {target_env}")
+
+          text = (
+              text[: target.start("body")]
+              + updated_body
+              + text[target.end("body") :]
+          )
+          path.write_text(text, encoding="utf-8", newline="\n")
+          PY
+
+      - name: Open promotion pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: promote/${{ inputs.source_env }}-to-${{ inputs.target_env }}
+          delete-branch: true
+          commit-message: "Promote ${{ inputs.source_env }} to ${{ inputs.target_env }}"
+          title: "Promote ${{ inputs.source_env }} to ${{ inputs.target_env }}"
+          body: |
+            Promotes the OpenCost values and chart version from `${{ inputs.source_env }}` to `${{ inputs.target_env }}`.
+
+            Please verify the source environment before merging. E2E and PROD still require a manual Argo CD sync after merge.
+          add-paths: |
+            argocd/applicationset.yaml
+            environments/${{ inputs.target_env }}/values.yaml
