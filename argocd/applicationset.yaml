@@ -16,7 +16,7 @@ spec:
             chartVersion: "2.5.35"
             autoSync: "true"
           - env: e2e
-            chartVersion: "2.5.34"
+            chartVersion: "2.5.35"
             autoSync: "false"
           - env: prod
             chartVersion: "2.5.34"
