@@ -13,7 +13,7 @@
   prometheus:
     internal:
       enabled: true
-      serviceName: prometheus-server
+      serviceName: prometheus-server-server
       namespaceName: monitoring
       port: 80
   ui:
